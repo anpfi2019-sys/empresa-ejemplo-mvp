@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.codex-logs/
+uploads/*
+!uploads/.gitkeep
+prisma/*.db-*
+prisma/*.db.bak*
+*.tsbuildinfo
+.env.local
+.env.*.local
+npm-debug.log*
+dev-server*.log

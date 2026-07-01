@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model UploadedFile {
+  id                String    @id @default(cuid())
+  originalName      String
+  storedPath        String
+  fileType          String
+  source            String    // manual_upload | excel_import | demo_seed
+  uploadedAt        DateTime  @default(now())
+  status            String    @default("pending") // pending | processed | error
+  hash              String?
+  relatedEntityType String?
+  relatedEntityId   String?
+
+  invoices  Invoice[]
+  payrolls  Payroll[]
+  importBatches ImportBatch[]
+}
+
+model ImportBatch {
+  id              String   @id @default(cuid())
+  fileId          String?
+  batchType       String   // excel | invoices | payrolls
+  importedAt      DateTime @default(now())
+  year            Int?
+  month           Int?
+  notes           String?
+  source          String   @default("manual_upload") // manual_upload | demo_seed
+  totalFiles      Int?
+  okCount         Int?
+  pendingCount    Int?
+  duplicateCount  Int?
+  errorCount      Int?
+  file            UploadedFile? @relation(fields: [fileId], references: [id])
+  expenses        Expense[]
+  invoices        Invoice[]
+}
+
+model Client {
+  id          String   @id @default(cuid())
+  displayName String
+  legalName   String?
+  status      String   @default("active") // active | inactive
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  aliases            ClientAlias[]
+  similarityAs       ClientSimilarityDecision[] @relation("ClientA")
+  similarityBs       ClientSimilarityDecision[] @relation("ClientB")
+  mergedInto         ClientSimilarityDecision[] @relation("MergedClient")
+  invoices           Invoice[]
+  workAssignments    WorkAssignment[]
+  defaultAssignments ClientDefaultAssignment[]
+}
+
+model ClientAlias {
+  id       String @id @default(cuid())
+  clientId String
+  alias    String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+model ClientSimilarityDecision {
+  id            String   @id @default(cuid())
+  nameA         String
+  nameB         String
+  decision      String   // same | different | pending
+  clientId      String?
+  clientIdIfSame String?
+  createdAt     DateTime @default(now())
+
+  client        Client?  @relation("MergedClient", fields: [clientIdIfSame], references: [id])
+  clientA       Client?  @relation("ClientA", fields: [clientId], references: [id])
+  clientB       Client?  @relation("ClientB", fields: [clientIdIfSame], references: [id])
+}
+
+model Worker {
+  id                  String   @id @default(cuid())
+  name                String
+  status              String   @default("active") // active | inactive
+  workerType          String   @default("operative") // operative | admin_direction | mixed
+  weeklyHoursDefault  Float?
+  monthlyHoursDefault Float?
+  includeInHoursRatios Boolean @default(true)
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  payrolls        Payroll[]
+  workAssignments WorkAssignment[]
+  aliases         WorkerAlias[]
+  hoursLogs       HoursLog[]
+  primaryAssignments    ClientDefaultAssignment[] @relation("PrimaryWorker")
+  substituteAssignments ClientDefaultAssignment[] @relation("SubstituteWorker")
+}
+
+model WorkerAlias {
+  id       String @id @default(cuid())
+  workerId String
+  alias    String
+  worker   Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+}
+
+model HoursLog {
+  id                 String   @id @default(cuid())
+  workerId           String?
+  detectedWorkerName String?
+  month              Int
+  year               Int
+  totalHours         Float?
+  weeklyHours        Float?
+  documentPeriod     String?
+  sourceFile         String?
+  sourceType         String   @default("hours_pdf") // hours_pdf | cost_report | manual | excel_hours
+  status             String   @default("pending") // pending | validated | error | ignored
+  confidence         Float?
+  inconsistentPeriod Boolean  @default(false)
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  worker Worker? @relation(fields: [workerId], references: [id])
+}
+
+model BankTransaction {
+  id                 String   @id @default(cuid())
+  date               DateTime
+  month              Int
+  year               Int
+  description        String
+  counterparty       String?
+  amount             Float
+  direction          String   @default("unknown") // income | expense | unknown
+  balanceAfter       Float?
+  sourceFileId       String?
+  rawText            String?
+  category           String?
+  subcategory        String?
+  status             String   @default("imported") // imported | matched | unmatched | ignored | duplicate | needs_review
+  matchedEntityType  String?  // invoice | expense | payroll | tax_payment | bank_fee | transfer | unknown
+  matchedEntityId    String?
+  confidence         Float?
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model VatRule {
+  id           String   @id @default(cuid())
+  concept      String
+  vatRate      Float    @default(0)
+  vatTreatment String   // includes_vat | no_vat | tax_payment | unknown | manual
+  vatDeductible Boolean @default(false)
+  isDefault    Boolean  @default(false)
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Invoice {
+  id                      String   @id @default(cuid())
+  fileId                  String?
+  importBatchId           String?
+  invoiceNumber           String?
+  date                    DateTime?
+  // Issue date fields (legal invoice date = Fecha: on the PDF)
+  issueMonth              Int?
+  issueYear               Int?
+  // Service period fields (month the cleaning work was actually done)
+  // month/year below = service period — used by the dashboard for income
+  month                   Int?
+  year                    Int?
+  servicePeriodSource     String?   // explicit_desc | date_in_desc | range_desc | fallback_issue | manual
+  servicePeriodConfidence Float?
+  needsPeriodReview       Boolean   @default(false)
+  description             String?   // raw description text extracted from PDF line items
+  clientId                String?
+  detectedClientName      String?
+  baseAmount              Float?
+  vatAmount               Float?
+  totalAmount             Float?
+  status                  String   @default("pending") // pending | validated | error | duplicate | ignored
+  confidence              Float?   // 0-1
+  source                  String   @default("pdf_upload") // pdf_upload | manual | excel_import | demo_seed
+  parseError              String?
+  notes                   String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  file        UploadedFile? @relation(fields: [fileId], references: [id])
+  client      Client?       @relation(fields: [clientId], references: [id])
+  importBatch ImportBatch?  @relation(fields: [importBatchId], references: [id])
+}
+
+model Payroll {
+  id                   String   @id @default(cuid())
+  fileId               String?
+  workerId             String?
+  detectedWorkerName   String?
+  month                Int
+  year                 Int
+  sourceType           String   @default("payroll_pdf") // payroll_pdf | hours_pdf | cost_report | manual
+  documentPeriod       String?
+  inconsistentPeriod   Boolean  @default(false)
+  totalDevengado       Float?
+  netSalary            Float?
+  salaryAmount         Float?
+  socialSecurityAmount Float?
+  totalCompanyCost     Float?
+  status               String   @default("pending") // pending | validated | error | duplicate | ignored
+  confidence           Float?
+  notes                String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  file    UploadedFile? @relation(fields: [fileId], references: [id])
+  worker  Worker?       @relation(fields: [workerId], references: [id])
+}
+
+model Expense {
+  id            String  @id @default(cuid())
+  month         Int
+  year          Int
+  concept       String
+  amount        Float
+  grossAmount   Float?
+  netAmount     Float?
+  vatAmount     Float?
+  vatRate       Float?
+  vatTreatment  String? // includes_vat | no_vat | tax_payment | unknown | manual
+  vatDeductible Boolean?
+  vatConfidence Float?
+  vatNotes      String?
+  category      String  // personnel | fixed | variable | taxes
+  subcategory   String?
+  bankName      String?
+  observation   String?
+  sourceSheet   String?
+  importBatchId String?
+
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id])
+}
+
+model WorkAssignment {
+  id          String  @id @default(cuid())
+  clientId    String
+  workerId    String
+  month       Int
+  year        Int
+  hours       Float?
+  weeklyHours Float?
+  isTemporary Boolean @default(false)
+  source      String  @default("manual") // manual | excel_import | copied_from_pattern
+  status      String  @default("confirmed") // confirmed | suggested | rejected
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  client  Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  worker  Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, workerId, month, year])
+}
+
+// Asignación habitual de trabajadoras a un cliente, con vigencia temporal.
+// kind=default → habitual (titular + sustituta opcional) vigente en un rango.
+// kind=temporary_substitution → sustituta cubre un rango sin tocar la habitual.
+// Invariante: un cliente solo tiene UNA fila kind=default activa por fecha concreta
+// (al crear una nueva habitual se cierra la anterior con effectiveTo = mes anterior).
+model ClientDefaultAssignment {
+  id                  String   @id @default(cuid())
+  clientId            String
+  primaryWorkerId     String?
+  substituteWorkerId  String?
+  weeklyHoursDefault  Float?
+  monthlyHoursDefault Float?
+  effectiveFromMonth  Int
+  effectiveFromYear   Int
+  effectiveToMonth    Int?
+  effectiveToYear     Int?
+  status              String   @default("active") // active | inactive
+  kind                String   @default("default") // default | temporary_substitution | reinforcement
+  source              String   @default("manual")  // manual | copied_from_pattern | system
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  client           Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  primaryWorker    Worker? @relation("PrimaryWorker", fields: [primaryWorkerId], references: [id])
+  substituteWorker Worker? @relation("SubstituteWorker", fields: [substituteWorkerId], references: [id])
+}
+
+model MonthlySnapshot {
+  id                    String   @id @default(cuid())
+  month                 Int
+  year                  Int
+  incomeWithoutVat      Float?
+  vatAmount             Float?
+  incomeWithVat         Float?
+  totalExpenses         Float?
+  personnelCost         Float?
+  fixedExpenses         Float?
+  variableExpenses      Float?
+  taxes                 Float?
+  grossMargin           Float?
+  estimatedResult       Float?
+  totalHours            Float?
+  averageIncomePerHour  Float?
+  averageCostPerHour    Float?
+  updatedAt             DateTime @updatedAt
+
+  @@unique([month, year])
+}
+
+model ReviewItem {
+  id                String   @id @default(cuid())
+  type              String   // invoice_pending | invoice_duplicate | new_client | similar_clients | missing_hours | payroll_pending | new_worker | expense_category
+  title             String
+  description       String?
+  status            String   @default("pending") // pending | resolved | dismissed
+  relatedEntityType String?
+  relatedEntityId   String?
+  resolutionAction  String?  // action chosen in resolver (manual_cost | use_usual | …)
+  resolutionNote    String?
+  dismissedReason   String?
+  dismissedAt       DateTime?
+  dismissedBy       String?  // user | manual | system
+  createdAt         DateTime @default(now())
+  resolvedAt        DateTime?
+}
+
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}

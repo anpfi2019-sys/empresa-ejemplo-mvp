@@ -1,0 +1,42 @@
+{
+    "private": true,
+    "name": "empresa-ejemplo-mvp",
+    "version": "1.0.0",
+    "scripts": {
+        "build": "next build",
+        "build:demo": "prisma generate && prisma db push && npm run db:seed && next build",
+        "db:push": "prisma db push",
+        "db:studio": "prisma studio",
+        "start": "next start",
+        "dev": "next dev",
+        "db:seed": "tsx prisma/seed.ts",
+        "demo:verify": "tsx scripts/verify-demo.ts",
+        "db:generate": "prisma generate"
+    },
+    "dependencies": {
+        "@prisma/client": "^5.22.0",
+        "@types/formidable": "^3.5.1",
+        "@types/node": "^26.0.0",
+        "@types/pdf-parse": "^1.1.5",
+        "@types/react": "^19.2.17",
+        "@types/react-dom": "^19.2.3",
+        "autoprefixer": "^10.5.0",
+        "clsx": "^2.1.1",
+        "date-fns": "^4.4.0",
+        "formidable": "^3.5.4",
+        "lucide-react": "^1.21.0",
+        "next": "^15.5.18",
+        "pdf-parse": "^1.1.1",
+        "postcss": "^8.5.15",
+        "prisma": "^5.22.0",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "recharts": "^3.8.1",
+        "tailwindcss": "^3.4.19",
+        "typescript": "^6.0.3",
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    },
+    "devDependencies": {
+        "tsx": "^4.22.4"
+    }
+}
